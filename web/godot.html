@@ -282,6 +282,8 @@ GODOT_CONFIG['onProgress'] = function (current, total) {
 	}
 };
 const engine = new Engine(GODOT_CONFIG);
+// Planetarium: how long a start waits to learn of a newer release before running the one it has.
+const UPDATE_CHECK_TIMEOUT_MS = 10000;
 
 // Planetarium: a way back from graphics settings the device can't carry. The hash asks Core to
 // restore its recommended graphics settings (IVSettingsManager.RESET_GRAPHICS_ARGUMENT); a lost
@@ -386,6 +388,77 @@ document.getElementById('graphics-lost-reset').addEventListener('click', () => {
 		}
 	} else {
 		setStatusMode('progress');
+		moveToNewestRelease().then((isReloading) => {
+			if (!isReloading) {
+				startEngine();
+			}
+		});
+	}
+
+	// Planetarium: a service worker serves each file from its own release's cache, and the
+	// network the rest, so an older worker can start the engine of one release with the data of
+	// another. Resolves true if the page is about to reload under a newer release's worker; false
+	// to start now. See *Updates* in web/README.md.
+	function moveToNewestRelease() {
+		const workerContainer = navigator.serviceWorker;
+		if (!workerContainer || !workerContainer.controller || !navigator.onLine) {
+			return Promise.resolve(false);
+		}
+		let isTimedOut = false;
+		const takeover = workerContainer.getRegistration().then((registration) => {
+			if (!registration) {
+				return false;
+			}
+			return registration.update().then(() => whenInstalled(registration.installing || registration.waiting));
+		}).then((newWorker) => {
+			if (!newWorker || isTimedOut) {
+				return false;
+			}
+			return new Promise((resolve) => {
+				workerContainer.addEventListener('controllerchange', () => {
+					// Too late for a page whose engine is starting.
+					if (isTimedOut) {
+						return;
+					}
+					if (isResetGraphics) {
+						window.history.replaceState(null, '', RESET_GRAPHICS_HASH);
+					}
+					window.location.reload();
+					resolve(true);
+				});
+				newWorker.postMessage('claim');
+			});
+		});
+		const timeout = new Promise((resolve) => {
+			setTimeout(() => {
+				isTimedOut = true;
+				resolve(false);
+			}, UPDATE_CHECK_TIMEOUT_MS);
+		});
+		return Promise.race([takeover, timeout]).catch((err) => {
+			console.warn('Update check failed:', err);
+			isTimedOut = true;
+			return false;
+		});
+	}
+
+	// Resolves the worker once installed, or null if it isn't or never will be.
+	function whenInstalled(worker) {
+		if (!worker || worker.state === 'installed') {
+			return Promise.resolve(worker || null);
+		}
+		return new Promise((resolve) => {
+			worker.addEventListener('statechange', () => {
+				if (worker.state === 'installed') {
+					resolve(worker);
+				} else if (worker.state === 'redundant') {
+					resolve(null);
+				}
+			});
+		});
+	}
+
+	function startEngine() {
 		// Planetarium: startGame's steps, taken one by one so that the engine starts in a language
 		// chosen while it downloaded. The app's Automatic language setting follows its locale.
 		const executable = GODOT_CONFIG['executable'];

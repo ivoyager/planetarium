@@ -68,7 +68,6 @@ func _init() -> void:
 	
 	IVStateManager.core_init_program_objects_instantiated.connect(
 			_on_core_init_program_objects_instantiated)
-	IVStateManager.simulator_started.connect(_on_simulator_started)
 	var is_web := OS.has_feature("web")
 	IVCoreSettings.use_threads = USE_THREADS and !(is_web and DISABLE_THREADS_IF_WEB)
 	var graphics_tier: String = IVGraphicsManager.GraphicsTier.keys()[
@@ -224,17 +223,6 @@ func _on_core_init_program_objects_instantiated() -> void:
 		view_cacher.cache_interval = 2.0
 
 
-func _on_simulator_started() -> void:
-	if OS.has_feature("web"):
-		# progressive web app (PWA) updating
-		var pwa_needs_update := JavaScriptBridge.pwa_needs_update()
-		print("PWA nees update: ", pwa_needs_update)
-		if pwa_needs_update:
-			_on_pwa_update_available()
-			return
-		JavaScriptBridge.pwa_update_available.connect(_on_pwa_update_available)
-
-
 func _on_setting_changed(setting: StringName, _value: Variant) -> void:
 	if setting == SHOW_API_COMMANDS:
 		_set_show_api_commands()
@@ -242,17 +230,3 @@ func _on_setting_changed(setting: StringName, _value: Variant) -> void:
 
 func _set_show_api_commands() -> void:
 	IVAssistant.show_api_commands = IVSettingsManager.get_setting(SHOW_API_COMMANDS)
-
-
-func _on_pwa_update_available() -> void:
-	print("PWA update available!")
-	IVGlobal.confirmation_required.emit("TXT_PWA_UPDATE_AVAILABLE", _update_pwa, true,
-			"LABEL_UPDATE_RESTART_Q", "BUTTON_UPDATE", "BUTTON_RUN_WITHOUT_UPDATE")
-
-
-func _update_pwa() -> void:
-	print("Updating PWA!")
-	# The reload can come before the start's check does, and would count as a failed start.
-	IVSettingsManager.mark_start_finished()
-	await IVGlobal.get_tree().process_frame # Godot saves user:// to IndexedDB between frames
-	JavaScriptBridge.pwa_update()

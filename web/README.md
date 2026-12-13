@@ -1,22 +1,24 @@
 # Progressive Web App (PWA) Deployment
 
 These files are referenced in export_presets.cfg and used to generate the HTML5 export:
-* godot.html - Custom Html Shell used to generate our loading page. Its text, in English and German, is in `PAGE_TEXTS`: the page opens in the browser's first language, as the app's Automatic language setting does, or in the one a link asks for (`planetarium.html?lang=de`), and its English · Deutsch links switch it while the app downloads. The app's Automatic setting follows a language chosen either way; nothing remembers it for the next visit. The installed app opens without `?lang=`, and offline only that link loads.
+* godot.html - Custom Html Shell used to generate our loading page. Its text, in English and German, is in `PAGE_TEXTS`: the page opens in the browser's first language, as the app's Automatic language setting does, or in the one a link asks for (`planetarium.html?lang=de`), and its English · Deutsch links switch it while the app downloads. The app's Automatic setting follows a language chosen either way; nothing remembers it for the next visit. The installed app opens without `?lang=`.
 * jupiter-xxx.png - Icon images (3 sizes) included in PWA export.
 
 These are used after export:
 * pale_blue_dot_453x614.jpg - Our splash image, shown by godot.html while the app loads. We've opted not to set Boot Splash in Project Settings because it forces us to use a .png file, which is slow to load in web browsers.
+* .htaccess - The server's settings for an app directory (below).
 * post_export.py - Prepares an export for upload (below).
 
 #### Deploying
-1. Export the Web preset to `export/planetarium.html`, or to `export/planetarium-dev.html` for a dev build (settings below). Keep a copy of the `.htaccess` below in `export/`.
+1. Export the Web preset to `export/planetarium.html`, or to `export/planetarium-dev.html` for a dev build (settings below).
 2. From the project directory, run the post-export script, adding `-dev` for a dev build:
    ```
    python web/post_export.py
    python web/post_export.py -dev
    ```
-   It first checks that `export/` has every file the upload needs, the `.htaccess` included; if any is missing, it lists them and changes nothing. Then it:
-   * copies in pale_blue_dot_453x614.jpg and adds it to `CACHED_FILES` in `planetarium.service.worker.js`, which otherwise caches only the files Godot writes, so the installed app shows the splash image offline too;
+   It first checks that `export/` has every file the export should have written; if any is missing, it lists them and changes nothing. Then it:
+   * patches Godot's service worker, `planetarium.service.worker.js`: it adds pale_blue_dot_453x614.jpg to `CACHED_FILES`, which otherwise caches only the files Godot writes, so the installed app shows the splash image offline too; it gives a dev build caches of its own; and it lets a link with a query, such as `?lang=de`, use the cached page (see *Updates*);
+   * copies in pale_blue_dot_453x614.jpg and `.htaccess` from `web/`, replacing any earlier copy;
    * replaces `planetarium.wasm` and `planetarium.pck` with gzipped `planetarium.wasm.gz` and `planetarium.pck.gz`, cutting a first visit's download from about 400 MB to 240 MB;
    * deletes `planetarium.png`, the boot splash that Godot writes but godot.html never shows;
    * zips the upload, `.htaccess` included, as `export/app.zip`.
@@ -31,27 +33,24 @@ These are used after export:
    Each should answer `200 OK` with `Content-Encoding: gzip` and a `Content-Type` of `application/wasm` or `application/octet-stream`. Otherwise the app can't load: flush SiteGround's cache and check again before suspecting the `.htaccess`.
 
 #### .htaccess
-The server must be set up to use .htaccess files. Each app directory on the server needs this one:
-```apache
-# I, Voyager Planetarium web app. See web/README.md in the Planetarium repository.
+The server must be set up to use .htaccess files. Each app directory on the server needs `web/.htaccess`, which the post-export script puts in the upload; edit it there, not in `export/`. It uses only Apache's mod_headers, mod_mime and mod_rewrite, nothing particular to one host.
 
-Header set Cross-Origin-Opener-Policy: same-origin
-Header set Cross-Origin-Embedder-Policy: require-corp
+The two `Header` lines for cross-origin isolation were supposed to be unnecessary from Godot 4.5.x, but the app didn't run without them in our first attempt.
 
-# The .wasm and .pck are uploaded only gzipped, as .wasm.gz and .pck.gz. Send each
-# for a request of the original name, with the original's type and gzip encoding.
-AddType application/wasm .wasm
-AddType application/octet-stream .pck
-RemoveType .gz
-AddEncoding gzip .gz
-RewriteEngine On
-RewriteCond %{REQUEST_FILENAME}.gz -f
-RewriteRule ^(.+\.(?:wasm|pck))$ $1.gz [L]
-```
-
-The two `Header` lines were supposed to be unnecessary from Godot 4.5.x, but the app didn't run without them in our first attempt.
+`Cache-Control: no-cache` has the browser ask the server before it uses a file from its HTTP cache, which costs a short "not modified" answer when the file hasn't changed. The service worker keeps the offline copy, and without this header a new release's worker could take a file from the HTTP cache that belongs to an older release.
 
 The rest answers a request for `<name>.wasm` or `<name>.pck` with `<name>.wasm.gz` or `<name>.pck.gz` whenever that file exists, labeled with the original's `Content-Type` and with `Content-Encoding: gzip`, so the browser unpacks it as it arrives. Godot's loader, its progress bar and the service worker all see the original bytes, and every browser that can run the app accepts gzip. `RemoveType` and `AddEncoding` are what make that work: by default Apache labels a `.gz` as a gzip file to download, which the browser won't unpack.
+
+#### Updates
+Godot's service worker keeps a cache for its own release: the small files when it installs, the `.wasm` and `.pck` when the app first fetches them. It answers each request from that cache, and from the network when the cache lacks the file. So a worker whose cache lacks the `.pck` while the server has a newer release starts one release's engine with the next one's data. Across an engine upgrade that fails ("Is the .pck file missing?"), and otherwise it runs the new release under the old worker.
+
+godot.html therefore moves to the newest release before it starts the engine. When a worker serves the page and the browser is online, it has the browser check the server for a newer worker. If one installs within `UPDATE_CHECK_TIMEOUT_MS`, the page sends it Godot's `'claim'` message and reloads once it is in control. The new worker has deleted the old release's caches, so everything comes from one release. A start that can't learn of a new worker in time runs the release it has, and the next start updates. The app has no update prompt: there would be nothing left for it to offer.
+
+A worker that takes over deletes every cache whose name begins with its `CACHE_PREFIX`, and Godot makes that prefix from the project name, so the release and a dev build on the same site would delete each other's caches. The post-export script adds the build's suffix to a dev build's prefix (`I, Voyager - Pla-dev-sw-cache-`). The release's prefix doesn't change, so its worker still finds the caches its predecessors left.
+
+Godot's worker matches a navigation to its cached page with the query included, so a link such as `planetarium.html?lang=de` loaded the page from the network, and offline not at all. The post-export script has it match without the query.
+
+None of this reaches a visitor whose installed app predates it: their old page and worker run before any new code does. Uninstalling the app clears it, and closing all its windows and tabs usually does.
 
 #### Notes
 Shadows are disabled for Compatibility renderer (this affects web export). See comments in ivoyager_core/tree/dynamic_light.gd.

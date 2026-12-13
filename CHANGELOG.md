@@ -21,12 +21,14 @@ Released using Godot 4.8.
 * `planetarium/units.gd` declares the unit constants an automation client, the user's assistant included, converts by.
 * An exposure set by hand, or by Galileo, lasts for the view it was set in: the preinitializer turns on Core's `IVExposureManager.reset_overrides_on_camera_move`, and `ExposureProbe.set_exposure` holds a frozen exposure through camera moves for render A/Bs.
 * [API breaking] The Assistant probe suites are program objects that declare their members, `ExposureProbe` and `DialogRigProbe` (`planetarium/ai/`, added in `ivoyager_override2.cfg`), now that the Assistant has no suites; `ExposureProbe` drops `list_saved_views` and `apply_saved_view`, which `ViewManager.cached_views` and `set_view` replace. A driver keeps each method's name and arguments and sends them through the Assistant's `call`, addressing the probe by its role.
+* `web/post_export.py` writes the upload's `.htaccess` from new `web/.htaccess`, which adds `Cache-Control: no-cache`; it also gives a dev build's service worker caches of its own and lets a `?lang=` link use the cached page, offline too.
 * Updated plugin ivoyager_core to v0.2.3.dev.
 * Updated plugin ivoyager_units to v0.2.3.dev.
 * Updated plugin ivoyager_assistant to v0.2.3.dev.
 * Updated submodule tools to v0.2.3.dev.
 
 ### Fixed
+* The web app could start one release's engine with another's data, which failed across an engine upgrade, and its update prompt appeared when the newest release was already running. The loading page (`web/godot.html`) now moves to the newest release before the engine starts, and the prompt is gone (see *Updates* in `web/README.md`).
 * The boot screen and the Info panel's links had English text that no translation could reach; they use new text keys in `planetarium_text.csv`.
 * The Planetarium runs without ivoyager_assets: project.godot no longer names the assets' font as `gui/theme/custom_font`, which Godot loads before any script and errored without it (Core's IVThemeManager loads the same font).
 
