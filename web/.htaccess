@@ -1,0 +1,19 @@
+# I, Voyager Planetarium web app. See web/README.md in the Planetarium repository.
+# web/post_export.py copies this file into export/ for upload: edit it in web/.
+
+Header set Cross-Origin-Opener-Policy: same-origin
+Header set Cross-Origin-Embedder-Policy: require-corp
+
+# The service worker keeps the offline copy. A file the browser's HTTP cache kept could be from
+# another release.
+Header set Cache-Control "no-cache"
+
+# The .wasm and .pck are uploaded only gzipped, as .wasm.gz and .pck.gz. Send each
+# for a request of the original name, with the original's type and gzip encoding.
+AddType application/wasm .wasm
+AddType application/octet-stream .pck
+RemoveType .gz
+AddEncoding gzip .gz
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME}.gz -f
+RewriteRule ^(.+\.(?:wasm|pck))$ $1.gz [L]

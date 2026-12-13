@@ -26,8 +26,8 @@ Run after exporting the Web preset:
 SUFFIX follows "planetarium" in the exported file names and "app" in the name of
 the zip this makes for upload: by default the script works on export/planetarium.*
 and makes export/app.zip, and with -dev it works on export/planetarium-dev.* and
-makes export/app-dev.zip. What it does, and the .htaccess the server needs, are
-under *Deploying* in web/README.md. Running it again does no harm.
+makes export/app-dev.zip. What it does is under *Deploying* in web/README.md.
+Running it again does no harm.
 """
 
 import gzip
@@ -42,15 +42,19 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 EXPORT_DIR = PROJECT_DIR / "export"
 EXPORT_NAME = "planetarium"
 ZIP_NAME = "app"
-SPLASH_IMAGE = PROJECT_DIR / "web" / "pale_blue_dot_453x614.jpg"
-HTACCESS = ".htaccess"
-HTACCESS_GZIP_LINE = "AddEncoding gzip .gz"
+WEB_DIR = PROJECT_DIR / "web"
+SPLASH_IMAGE = WEB_DIR / "pale_blue_dot_453x614.jpg"
+HTACCESS = WEB_DIR / ".htaccess"
 # What an export of the Web preset writes after its name, less the boot-splash
 # .png and the two files that get gzipped.
 EXPORTED_ENDINGS = (".html", ".js", ".service.worker.js", ".manifest.json", ".offline.html",
         ".icon.png", ".apple-touch-icon.png", ".144x144.png", ".180x180.png", ".512x512.png",
         ".audio.worklet.js", ".audio.position.worklet.js")
 GZIPPED_ENDINGS = (".wasm", ".pck")
+# A link with a query (?lang=de) misses Godot's worker's cached page. See *Updates* in
+# web/README.md.
+NAVIGATION_MATCH = "let cached = await cache.match(event.request);"
+NAVIGATION_MATCH_WITHOUT_QUERY = "let cached = await cache.match(event.request, { ignoreSearch: isNavigate });"
 
 
 def main():
@@ -65,7 +69,8 @@ def main():
     missing_files = get_missing_files(name)
     if missing_files:
         sys.exit(f"ERROR: {EXPORT_DIR} lacks {', '.join(missing_files)}. Nothing was changed.")
-    add_splash_image(name)
+    patch_service_worker(name, suffix)
+    copy_web_files()
     for ending in GZIPPED_ENDINGS:
         gzip_in_place(EXPORT_DIR / (name + ending))
     delete_boot_splash(EXPORT_DIR / (name + ".png"))
@@ -83,32 +88,67 @@ def get_missing_files(name):
         path = EXPORT_DIR / (name + ending)
         if not path.is_file() and not path.with_name(path.name + ".gz").is_file():
             missing_files.append(path.name)
-    htaccess_path = EXPORT_DIR / HTACCESS
-    if (not htaccess_path.is_file()
-            or HTACCESS_GZIP_LINE not in htaccess_path.read_text(encoding="utf-8")):
-        missing_files.append("the .htaccess in web/README.md")
     return missing_files
 
 
-def add_splash_image(name):
-    shutil.copyfile(SPLASH_IMAGE, EXPORT_DIR / SPLASH_IMAGE.name)
+def copy_web_files():
+    """Copy the files the upload takes from web/, replacing any earlier copy."""
+    for path in (SPLASH_IMAGE, HTACCESS):
+        shutil.copyfile(path, EXPORT_DIR / path.name)
+        print(f"{path.name}: copied from web/")
+
+
+def patch_service_worker(name, suffix):
+    """Fit Godot's service worker to this upload. Exits with nothing written if the worker
+    no longer has the code a patch expects, as after a Godot upgrade."""
     worker_path = EXPORT_DIR / (name + ".service.worker.js")
     with open(worker_path, encoding="utf-8", newline="") as file:
         worker = file.read()
-    match = re.search(r"^const CACHED_FILES = (\[.*?\]);", worker, flags=re.MULTILINE)
-    if not match:
-        sys.exit(f"ERROR: found no CACHED_FILES array in {worker_path}.")
-    cached_files = json.loads(match.group(1))
-    if SPLASH_IMAGE.name in cached_files:
-        print(f"{worker_path.name}: CACHED_FILES already has {SPLASH_IMAGE.name}")
-        return
-    cached_files.append(SPLASH_IMAGE.name)
-    # Godot writes the array as compact JSON.
-    cached_files_json = json.dumps(cached_files, separators=(",", ":"))
-    worker = worker[:match.start(1)] + cached_files_json + worker[match.end(1):]
+    worker = add_cached_file(worker, SPLASH_IMAGE.name)
+    if suffix:
+        worker = add_suffix_to_cache_prefix(worker, suffix)
+    worker = match_navigation_without_query(worker)
     with open(worker_path, "w", encoding="utf-8", newline="") as file:
         file.write(worker)
-    print(f"{worker_path.name}: added {SPLASH_IMAGE.name} to CACHED_FILES")
+
+
+def add_cached_file(worker, file_name):
+    """Cache file_name with the files Godot writes, so the installed app has it offline."""
+    match = re.search(r"^const CACHED_FILES = (\[.*?\]);", worker, flags=re.MULTILINE)
+    if not match:
+        sys.exit("ERROR: found no CACHED_FILES array in the service worker. Nothing was changed.")
+    cached_files = json.loads(match.group(1))
+    if file_name in cached_files:
+        print(f"service worker: CACHED_FILES already has {file_name}")
+        return worker
+    cached_files.append(file_name)
+    # Godot writes the array as compact JSON.
+    cached_files_json = json.dumps(cached_files, separators=(",", ":"))
+    print(f"service worker: added {file_name} to CACHED_FILES")
+    return worker[:match.start(1)] + cached_files_json + worker[match.end(1):]
+
+
+def add_suffix_to_cache_prefix(worker, suffix):
+    """Give a build with a suffix caches that the release's worker leaves alone, and the
+    reverse. See *Updates* in web/README.md."""
+    match = re.search(r"^const CACHE_PREFIX = '(.*)-sw-cache-';", worker, flags=re.MULTILINE)
+    if not match:
+        sys.exit("ERROR: found no CACHE_PREFIX in the service worker. Nothing was changed.")
+    if match.group(1).endswith(suffix):
+        print(f"service worker: CACHE_PREFIX already ends with {suffix}")
+        return worker
+    print(f"service worker: added {suffix} to CACHE_PREFIX")
+    return worker[:match.end(1)] + suffix + worker[match.end(1):]
+
+
+def match_navigation_without_query(worker):
+    if NAVIGATION_MATCH_WITHOUT_QUERY in worker:
+        print("service worker: navigations already match the cached page without a query")
+        return worker
+    if worker.count(NAVIGATION_MATCH) != 1:
+        sys.exit("ERROR: found no cache match for navigations in the service worker. Nothing was changed.")
+    print("service worker: navigations match the cached page without a query")
+    return worker.replace(NAVIGATION_MATCH, NAVIGATION_MATCH_WITHOUT_QUERY)
 
 
 def gzip_in_place(path):
@@ -133,7 +173,7 @@ def delete_boot_splash(path):
 
 def zip_upload(name, zip_path):
     """Zip the files the server needs, replacing any earlier zip of that name."""
-    file_names = [HTACCESS, SPLASH_IMAGE.name]
+    file_names = [HTACCESS.name, SPLASH_IMAGE.name]
     file_names += [name + ending for ending in EXPORTED_ENDINGS]
     file_names += [name + ending + ".gz" for ending in GZIPPED_ENDINGS]
     with zipfile.ZipFile(zip_path, "w") as archive:
