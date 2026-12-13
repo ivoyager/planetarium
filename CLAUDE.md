@@ -15,7 +15,10 @@ Open in Godot Editor and press Play. No external build system — Godot handles 
 **Export targets** (defined in `export_presets.cfg`):
 - Web: `export/planetarium-rc.html` (PWA, single-threaded). `variant/thread_support` is off and
   stays off: SharedArrayBuffer needs cross-origin isolation headers, which is more than we will
-  ask of a host. Don't propose threading as a fix for anything.
+  ask of a host. Don't propose threading as a fix for anything. Since Godot 4.8 the web templates
+  are built without `RenderingDevice`: a script that names it, an `RD*` or `*RD` class, or
+  `RenderingServer.get_rendering_device()` fails to parse there, and so does every script that
+  depends on it. Use `IVGlobal.DeviceType` and `IVGraphicsManager.get_max_texture_size()`.
 - Windows: `export/Planetarium-v0.1.exe` (x86_64)
 
 There is no test framework or linter beyond Godot's built-in GDScript warnings.

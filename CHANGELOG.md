@@ -7,9 +7,9 @@ File format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 See cloning and downloading instructions [here](https://www.ivoyager.dev/developers/).
 
 
-## [v0.2.3] - UNRELEASED
+## [v0.2.3] - 2026-12-13
 
-Under development using Godot 4.7.2.
+Released using Godot 4.8.
 
 ### Added
 * The Assistant plugin's user assistant is enabled and named Galileo (`[assistant]` in `ivoyager_override.cfg`), with its autoload `IVAssistant` in project.godot. The user connects it to a model in the Assistant's setup wizard, opened from an experimental button in Options or from the panel at the bottom center where they talk with it (`planetarium/gui/galileo_button.gd`, key 6), whose button (after Navigation's) is there to offer setup until they connect or decline it; Options' "AI Guide" section, hidden where the assistant offers the user nothing, also holds "Show API Commands", a user setting the preinitializer adds and passes to `IVAssistant.show_api_commands`. Its instructions are `planetarium/ai/galileo_instructions.txt`; its `compact` tool set for a small model includes new `BodyFinder`, which finds a body's key from the user's words, and new `ExternalLinks`, which opens the Info panel's pages, and its `full` set for a large model adds the generic tools.
@@ -21,10 +21,10 @@ Under development using Godot 4.7.2.
 * `planetarium/units.gd` declares the unit constants an automation client, the user's assistant included, converts by.
 * An exposure set by hand, or by Galileo, lasts for the view it was set in: the preinitializer turns on Core's `IVExposureManager.reset_overrides_on_camera_move`, and `ExposureProbe.set_exposure` holds a frozen exposure through camera moves for render A/Bs.
 * [API breaking] The Assistant probe suites are program objects that declare their members, `ExposureProbe` and `DialogRigProbe` (`planetarium/ai/`, added in `ivoyager_override2.cfg`), now that the Assistant has no suites; `ExposureProbe` drops `list_saved_views` and `apply_saved_view`, which `ViewManager.cached_views` and `set_view` replace. A driver keeps each method's name and arguments and sends them through the Assistant's `call`, addressing the probe by its role.
-* [Dev ongoing] Updating plugin ivoyager_core with v0.2.3.dev.
-* [Dev ongoing] Updating plugin ivoyager_units with v0.2.3.dev.
-* [Dev ongoing] Updating plugin ivoyager_assistant with v0.2.3.dev.
-* [Dev ongoing] Updating submodule tools with v0.0.3.dev.
+* Updated plugin ivoyager_core to v0.2.3.dev.
+* Updated plugin ivoyager_units to v0.2.3.dev.
+* Updated plugin ivoyager_assistant to v0.2.3.dev.
+* Updated submodule tools to v0.2.3.dev.
 
 ### Fixed
 * The boot screen and the Info panel's links had English text that no translation could reach; they use new text keys in `planetarium_text.csv`.
@@ -313,7 +313,7 @@ Requires non-Git-tracked **ivoyager_assets-0.0.10**; find in [ivoyager releases]
 * Updated submodule 'ivoyager' to v0.0.10.
 
 
-[v0.2.3]: https://github.com/ivoyager/planetarium/compare/v0.2.2...HEAD
+[v0.2.3]: https://github.com/ivoyager/planetarium/compare/v0.2.2...v0.2.3
 [v0.2.2]: https://github.com/ivoyager/planetarium/compare/v0.2.1...v0.2.2
 [v0.2.1]: https://github.com/ivoyager/planetarium/compare/v0.2...v0.2.1
 [v0.2]: https://github.com/ivoyager/planetarium/compare/v0.1.2...v0.2
